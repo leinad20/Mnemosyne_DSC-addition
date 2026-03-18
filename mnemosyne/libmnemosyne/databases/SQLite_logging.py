@@ -26,6 +26,37 @@ class SQLiteLogging(object):
 
     """
 
+    def _repair_log_indexes_if_needed(self):
+
+        """Repair corrupted log indexes if the table data itself is still OK.
+
+        On some Android installs, the log indexes occasionally become
+        inconsistent after interrupted writes or old SQLite quirks. That only
+        becomes visible once we archive old logs and start deleting from the
+        log table.
+
+        """
+
+        connection = self.con.connection
+        cursor = connection.execute("pragma integrity_check")
+        integrity = cursor.fetchone()
+        cursor.close()
+        if not integrity or integrity[0] == "ok":
+            return
+        message = integrity[0]
+        if "i_log_object_id" not in message and "i_log_timestamp" not in message:
+            return
+        connection.execute("drop index if exists i_log_timestamp")
+        connection.execute("drop index if exists i_log_object_id")
+        connection.execute("create index i_log_timestamp on log (timestamp)")
+        connection.execute("create index i_log_object_id on log (object_id)")
+        connection.commit()
+        cursor = connection.execute("pragma integrity_check")
+        repaired = cursor.fetchone()
+        cursor.close()
+        if repaired and repaired[0] != "ok":
+            raise RuntimeError("Log index repair failed: %s" % repaired[0])
+
     def log_started_program(self, timestamp, version_string):
         self.con.execute(\
             "insert into log(event_type, timestamp, object_id) values(?,?,?)",
@@ -387,6 +418,7 @@ class SQLiteLogging(object):
 
         self.main_widget().set_progress_text(_("Archiving old logs..."))
         self.backup()
+        self._repair_log_indexes_if_needed()
         one_year_ago = int(time.time()) - 356 * DAY
         # Create archive dir if needed.
         archive_dir = os.path.join(self.config().data_dir, "archive")
@@ -408,27 +440,39 @@ class SQLiteLogging(object):
         # Needed for Android.
         self.con.execute("PRAGMA temp_store_directory='%s';" % \
                          (archive_dir, ))
-        # Transfer old logs.
-        script = string.Template("""
-            attach "$archive_path" as archive;
-            begin;
-            insert into archive.log(event_type, timestamp, object_id, grade,
-                easiness, acq_reps, ret_reps, lapses, acq_reps_since_lapse,
-                ret_reps_since_lapse, scheduled_interval, actual_interval,
-                thinking_time, next_rep, scheduler_data)
-                select event_type, timestamp, object_id, grade, easiness,
-                acq_reps, ret_reps, lapses, acq_reps_since_lapse,
-                ret_reps_since_lapse, scheduled_interval, actual_interval,
-                thinking_time, next_rep, scheduler_data from log
-                    where timestamp<$one_year_ago;
-            commit;
-            begin;
-            delete from log where timestamp<$one_year_ago;
-            end;
-            vacuum;
-        """).substitute(archive_path=archive_path, one_year_ago=one_year_ago)
-        self.con.executescript(script)
-        self.main_widget().close_progress()
+        # Transfer old logs. Detach a previous archive alias if an earlier
+        # maintenance run was interrupted on this connection.
+        try:
+            try:
+                self.con.execute("detach database archive")
+            except Exception:
+                pass
+            quoted_archive_path = archive_path.replace("'", "''")
+            self.con.execute("attach '%s' as archive" % quoted_archive_path)
+            self.con.execute("begin")
+            self.con.execute("""insert into archive.log(
+                    event_type, timestamp, object_id, grade, easiness,
+                    acq_reps, ret_reps, lapses, acq_reps_since_lapse,
+                    ret_reps_since_lapse, scheduled_interval, actual_interval,
+                    thinking_time, next_rep, scheduler_data)
+                    select event_type, timestamp, object_id, grade, easiness,
+                    acq_reps, ret_reps, lapses, acq_reps_since_lapse,
+                    ret_reps_since_lapse, scheduled_interval, actual_interval,
+                    thinking_time, next_rep, scheduler_data
+                    from log where timestamp<?""", (one_year_ago,))
+            self.con.commit()
+            self.con.execute("begin")
+            self.con.execute("delete from log where timestamp<?",
+                             (one_year_ago,))
+            self.con.commit()
+            self.con.execute("detach database archive")
+            self.con.execute("vacuum")
+        finally:
+            try:
+                self.con.execute("detach database archive")
+            except Exception:
+                pass
+            self.main_widget().close_progress()
 
     def log_warn_about_too_many_cards(self, timestamp):
         self.con.execute(
