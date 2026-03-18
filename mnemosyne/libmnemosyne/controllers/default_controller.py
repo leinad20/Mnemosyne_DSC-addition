@@ -494,6 +494,25 @@ _("This will add a tag 'Starred' to the current card, so that you can find it ba
         review_controller.update_dialog(redraw_all=True)
         self.stopwatch().unpause()
 
+    def add_tag_to_current_card(self, tag_name):
+        review_controller = self.review_controller()
+        if not review_controller.card:
+            return
+        tag_name = tag_name.strip()
+        if not tag_name:
+            return
+        self.stopwatch().pause()
+        self.flush_sync_server()
+        db = self.database()
+        tag = db.get_or_create_tag_with_name(tag_name)
+        _sister_card_ids = [card._id for card in \
+            self.database().cards_from_fact(review_controller.card.fact)]
+        db.add_tag_to_cards_with_internal_ids(tag, _sister_card_ids)
+        review_controller.card = \
+            db.card(review_controller.card._id, is_id_internal=True)
+        review_controller.update_dialog(redraw_all=True)
+        self.stopwatch().unpause()
+
     def delete_current_card(self):
         review_controller = self.review_controller()
         if not review_controller.card:

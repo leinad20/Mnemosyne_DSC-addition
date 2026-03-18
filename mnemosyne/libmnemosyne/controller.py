@@ -58,6 +58,9 @@ class Controller(Component):
     def star_current_card(self):
         raise NotImplementedError
 
+    def add_tag_to_current_card(self, tag_name):
+        raise NotImplementedError
+
     def delete_current_card(self):
         raise NotImplementedError
 

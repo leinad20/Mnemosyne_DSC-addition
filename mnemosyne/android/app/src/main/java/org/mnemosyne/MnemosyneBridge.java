@@ -183,6 +183,17 @@ public class MnemosyneBridge {
         }
     }
 
+    public void controller_add_tag_to_current_card(String tagName) {
+        try {
+            JSONObject json = new JSONObject();
+            json.put("function", "controller_add_tag_to_current_card");
+            json.put("tag_name", tagName);
+            JSONObject result = PyBridge.call(json);
+        } catch (JSONException e) {
+            e.printStackTrace();
+        }
+    }
+
     public void controller_show_activate_cards_dialog_pre() {
         try {
             JSONObject json = new JSONObject();

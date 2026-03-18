@@ -7,11 +7,12 @@ android {
     def versionMajor = 2
     def versionMinor = 7
     def versionPatch = 4
+    def versionRevision = 2
 
     defaultConfig {
         applicationId "org.mnemosyne"
-        versionCode versionMajor*10000 + versionMinor*100 + versionPatch
-        versionName "${versionMajor}.${versionMinor}.${versionPatch}"
+        versionCode versionMajor*100000 + versionMinor*1000 + versionPatch*10 + versionRevision
+        versionName "${versionMajor}.${versionMinor}.${versionPatch}.${versionRevision}"
 
         minSdkVersion 26
         targetSdkVersion 34
@@ -94,5 +95,11 @@ android.applicationVariants.all { variant ->
     variant.outputs.each { output ->
         def abiVersion = variant.productFlavors.get(0).versionCode
         output.versionCodeOverride = abiVersion * 1000000 + android.defaultConfig.versionCode
+        if (output.outputFileName != null && output.outputFileName.endsWith(".apk")) {
+            output.outputFileName = output.outputFileName.replace(
+                ".apk",
+                "-${android.defaultConfig.versionName}.apk"
+            )
+        }
     }
 }

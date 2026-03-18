@@ -2,5 +2,16 @@
 <resources>
 
     <string name="app_name">Mnemosyne</string>
+    <string name="audio_on">Audio on</string>
+    <string name="audio_off">Audio off</string>
+    <string name="replay_sound">Replay sound</string>
+    <string name="audio_disabled_message">Audio is turned off.</string>
+    <string name="add_tag">Add tag</string>
+    <string name="add_tag_title">Add tag to card</string>
+    <string name="add_tag_hint">Tag name</string>
+    <string name="cancel">Cancel</string>
+    <string name="ok">OK</string>
+    <string name="tag_added">Tag added.</string>
+    <string name="tag_empty">Please enter a tag name.</string>
 
 </resources>

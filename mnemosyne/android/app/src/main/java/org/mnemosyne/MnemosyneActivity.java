@@ -32,6 +32,7 @@ import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.documentfile.provider.DocumentFile;
 
 import android.text.Html;
+import android.text.InputType;
 import android.text.method.LinkMovementMethod;
 import android.util.Log;
 import android.view.GestureDetector;
@@ -45,6 +46,7 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.webkit.WebView;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.RelativeLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -67,6 +69,8 @@ public class MnemosyneActivity extends AppCompatActivity {
     public static final int ACTIVATE_CARDS_ACTIVITY_RESULT = 1;
     public static final int EXPORT_DIRECTORY_RESULT = 2;
     public static final int IMPORT_DIRECTORY_RESULT = 3;
+    private static final String USER_INFO_PREFS = "UserInfo";
+    private static final String AUDIO_ENABLED_PREF = "audio_enabled";
 
     private static final int REQUEST_WRITE_STORAGE = 112;
 
@@ -80,6 +84,7 @@ public class MnemosyneActivity extends AppCompatActivity {
     Handler activityHandler = new Handler();
     MnemosyneThread mnemosyneThread;
     boolean paused = false;
+    boolean audioEnabled = true;
 
     TextView questionLabel;
     TextView answerLabel;
@@ -133,6 +138,7 @@ public class MnemosyneActivity extends AppCompatActivity {
         answer.getSettings().setJavaScriptEnabled(true);
         question.getSettings().setAllowFileAccess(true);
         answer.getSettings().setAllowFileAccess(true);
+        audioEnabled = getAudioEnabledPreference();
 
         boolean hasPermission = (ContextCompat.checkSelfPermission(this,
                 Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED);
@@ -359,6 +365,24 @@ public class MnemosyneActivity extends AppCompatActivity {
     }
 
     @Override
+    public boolean onPrepareOptionsMenu(Menu menu)
+    {
+        MenuItem audioItem = menu.findItem(R.id.menu_audio_toggle);
+        if (audioItem != null) {
+            audioItem.setTitle(audioEnabled ? R.string.audio_on : R.string.audio_off);
+            audioItem.setIcon(audioEnabled
+                    ? R.drawable.ic_audio_on
+                    : R.drawable.ic_audio_off);
+        }
+
+        MenuItem replayItem = menu.findItem(R.id.menu_replay_media);
+        if (replayItem != null) {
+            replayItem.setEnabled(hasAudioInCurrentHtml());
+        }
+        return super.onPrepareOptionsMenu(menu);
+    }
+
+    @Override
     public boolean onOptionsItemSelected(MenuItem item)
     {
         switch (item.getItemId())
@@ -371,8 +395,12 @@ public class MnemosyneActivity extends AppCompatActivity {
                 });
                 return true;
 
+            case R.id.menu_audio_toggle:
+                setAudioEnabled(!audioEnabled);
+                return true;
+
             case R.id.menu_replay_media:
-                handleSoundFiles(currentHtml);
+                replayCurrentAudio();
                 return true;
 
             case R.id.menu_star:
@@ -381,6 +409,10 @@ public class MnemosyneActivity extends AppCompatActivity {
                         mnemosyneThread.bridge.controller_star_current_card();
                     }
                 });
+                return true;
+
+            case R.id.menu_add_tag:
+                showAddTagDialog();
                 return true;
 
             case R.id.menu_activate:
@@ -465,6 +497,86 @@ public class MnemosyneActivity extends AppCompatActivity {
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         startActivityForResult(intent, IMPORT_DIRECTORY_RESULT);
     }
+
+    private boolean getAudioEnabledPreference() {
+        SharedPreferences settings = getSharedPreferences(USER_INFO_PREFS, 0);
+        return settings.getBoolean(AUDIO_ENABLED_PREF, true);
+    }
+
+    private void setAudioEnabled(boolean enabled) {
+        audioEnabled = enabled;
+        SharedPreferences settings = getSharedPreferences(USER_INFO_PREFS, 0);
+        settings.edit().putBoolean(AUDIO_ENABLED_PREF, enabled).apply();
+        if (!enabled) {
+            stopPlayback();
+        }
+        refreshToolbarState();
+    }
+
+    private boolean hasAudioInCurrentHtml() {
+        return currentHtml != null && audioRE.matcher(currentHtml).find();
+    }
+
+    private void replayCurrentAudio() {
+        if (!hasAudioInCurrentHtml()) {
+            return;
+        }
+        handleSoundFiles(currentHtml, true);
+    }
+
+    private void showAddTagDialog() {
+        final EditText input = new EditText(this);
+        input.setHint(R.string.add_tag_hint);
+        input.setInputType(InputType.TYPE_CLASS_TEXT);
+
+        AlertDialog.Builder builder = new AlertDialog.Builder(this);
+        builder.setTitle(R.string.add_tag_title);
+        builder.setView(input);
+        builder.setNegativeButton(R.string.cancel, null);
+        builder.setPositiveButton(R.string.ok, new DialogInterface.OnClickListener() {
+            @Override
+            public void onClick(DialogInterface dialog, int which) {
+                final String tagName = input.getText().toString().trim();
+                if (tagName.isEmpty()) {
+                    Toast.makeText(MnemosyneActivity.this, R.string.tag_empty, Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                mnemosyneThread.getHandler().post(new Runnable() {
+                    @Override
+                    public void run() {
+                        mnemosyneThread.bridge.controller_add_tag_to_current_card(tagName);
+                    }
+                });
+                Toast.makeText(MnemosyneActivity.this, R.string.tag_added, Toast.LENGTH_SHORT).show();
+            }
+        });
+        builder.show();
+    }
+
+    private void stopPlayback() {
+        try {
+            if (mediaPlayer != null) {
+                if (mediaPlayer.isPlaying()) {
+                    mediaPlayer.stop();
+                }
+                mediaPlayer.reset();
+                mediaPlayer.release();
+                mediaPlayer = null;
+            }
+        } catch (Exception e) {
+        }
+        soundIndex = -1;
+    }
+
+    private void refreshToolbarState() {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                invalidateOptionsMenu();
+            }
+        });
+    }
+
     public void playNextSound() {
         if (mediaPlayer != null) {
             mediaPlayer.release();
@@ -548,12 +660,14 @@ public class MnemosyneActivity extends AppCompatActivity {
             Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
 
     public String handleSoundFiles(String html) {
+        return handleSoundFiles(html, audioEnabled);
+    }
+
+    public String handleSoundFiles(String html, boolean playAudio) {
         if (html == null) {
             return html;
         }
-        if (mediaPlayer != null) {
-            mediaPlayer.release();
-        }
+        stopPlayback();
         soundFiles.clear();
         starts.clear();
         stops.clear();
@@ -580,10 +694,13 @@ public class MnemosyneActivity extends AppCompatActivity {
             soundFiles.add(Uri.parse(matcher.group(1)));
             starts.add(start);
             stops.add(stop);
-            soundIndex = 0;
+        }
 
+        if (playAudio && soundFiles.size() > 0) {
+            soundIndex = 0;
             playNextSound();
         }
+        refreshToolbarState();
 
         return matcher.replaceAll("");
     }
@@ -718,17 +835,7 @@ public class MnemosyneActivity extends AppCompatActivity {
     public void onPause() {
         this.paused = true;
         super.onPause();
-        try {
-            if (mediaPlayer != null) {
-                if (mediaPlayer.isPlaying()) {
-                    mediaPlayer.stop();
-                }
-                mediaPlayer.reset();
-                mediaPlayer.release();
-                mediaPlayer = null;
-            }
-        } catch(Exception e){
-        }
+        stopPlayback();
 
         if ((mnemosyneThread != null) && (mnemosyneThread.getHandler() != null))
         {
@@ -751,17 +858,7 @@ public class MnemosyneActivity extends AppCompatActivity {
     @Override
     public void onDestroy() {
         super.onDestroy();
-        try {
-            if (mediaPlayer != null) {
-                if (mediaPlayer.isPlaying()) {
-                    mediaPlayer.stop();
-                }
-                mediaPlayer.reset();
-                mediaPlayer.release();
-                mediaPlayer = null;
-            }
-        } catch (Exception e) {
-        }
+        stopPlayback();
 
         if (mnemosyneThread != null) {
             mnemosyneThread.getHandler().post(new Runnable() {

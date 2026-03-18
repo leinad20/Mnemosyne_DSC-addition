@@ -49,6 +49,7 @@ routes = {
     "controller_sync": controller_sync,
     "controller_show_sync_dialog_post": controller_show_sync_dialog_post,
     "controller_star_current_card": controller_star_current_card,
+    "controller_add_tag_to_current_card": controller_add_tag_to_current_card,
     "controller_show_activate_cards_dialog_pre": controller_show_activate_cards_dialog_pre,
     "controller_show_activate_cards_dialog_post": controller_show_activate_cards_dialog_post,
     "controller_set_study_mode_with_id": controller_set_study_mode_with_id,

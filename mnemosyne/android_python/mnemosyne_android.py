@@ -162,6 +162,9 @@ def controller_show_sync_dialog_post(args):
 def controller_star_current_card(args):
     mnemosyne.controller().star_current_card()
 
+def controller_add_tag_to_current_card(args):
+    mnemosyne.controller().add_tag_to_current_card(args["tag_name"])
+
 def controller_show_activate_cards_dialog_pre(args):
     mnemosyne.controller().show_activate_cards_dialog_pre()
 
