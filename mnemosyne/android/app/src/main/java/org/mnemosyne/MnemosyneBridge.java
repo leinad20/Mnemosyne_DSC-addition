@@ -74,6 +74,9 @@ public class MnemosyneBridge {
             json.put("function", "config_get");
             json.put("key", key);
             JSONObject result = PyBridge.call(json);
+            if (result == null) {
+                return "";
+            }
             return result.getString("result");
         } catch (JSONException e) {
             e.printStackTrace();

@@ -7,7 +7,7 @@ android {
     def versionMajor = 2
     def versionMinor = 7
     def versionPatch = 4
-    def versionRevision = 2
+    def versionRevision = 4
 
     defaultConfig {
         applicationId "org.mnemosyne"

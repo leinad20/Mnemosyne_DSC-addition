@@ -860,7 +860,7 @@ public class MnemosyneActivity extends AppCompatActivity {
         super.onDestroy();
         stopPlayback();
 
-        if (mnemosyneThread != null) {
+        if (mnemosyneThread != null && mnemosyneThread.getHandler() != null) {
             mnemosyneThread.getHandler().post(new Runnable() {
                 public void run() {
                     mnemosyneThread.stopMnemosyne();

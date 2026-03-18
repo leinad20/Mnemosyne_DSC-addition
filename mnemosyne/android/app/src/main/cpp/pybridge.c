@@ -1018,32 +1018,64 @@ JNIEXPORT jint JNICALL Java_org_mnemosyne_PyBridge_stop
 JNIEXPORT jstring JNICALL Java_org_mnemosyne_PyBridge_call
         (JNIEnv *env, jclass jc, jstring payload)
 {
+    jstring result = NULL;
+    PyObject* myModuleString = NULL;
+    PyObject* myModule = NULL;
+    PyObject* myFunction = NULL;
+    PyObject* args = NULL;
+    PyObject* myResult = NULL;
+
     // Get the payload string.
     jboolean iscopy;
     const char *payload_utf = (*env)->GetStringUTFChars(env, payload, &iscopy);
 
     // Import module.
-    PyObject* myModuleString = PyUnicode_FromString((char*)"bootstrap");
-    PyObject* myModule = PyImport_Import(myModuleString);
+    myModuleString = PyUnicode_FromString((char*)"bootstrap");
+    myModule = PyImport_Import(myModuleString);
+    if (!myModule) {
+        PyErr_Print();
+        result = (*env)->NewStringUTF(env,
+          "{\"status\":\"fail\",\"result\":\"Failed to import bootstrap\"}");
+        goto cleanup;
+    }
 
     // Get reference to the router function.
-    PyObject* myFunction = PyObject_GetAttrString(myModule, (char*)"router");
-    PyObject* args = PyTuple_Pack(1, PyUnicode_FromString(payload_utf));
+    myFunction = PyObject_GetAttrString(myModule, (char*)"router");
+    if (!myFunction) {
+        PyErr_Print();
+        result = (*env)->NewStringUTF(env,
+          "{\"status\":\"fail\",\"result\":\"Failed to load bootstrap.router\"}");
+        goto cleanup;
+    }
+    args = PyTuple_Pack(1, PyUnicode_FromString(payload_utf));
 
     // Call function and get the resulting string.
-    PyObject* myResult = PyObject_CallObject(myFunction, args);
+    myResult = PyObject_CallObject(myFunction, args);
+    if (!myResult) {
+        PyErr_Print();
+        result = (*env)->NewStringUTF(env,
+          "{\"status\":\"fail\",\"result\":\"bootstrap.router raised an exception\"}");
+        goto cleanup;
+    }
     const char *myResultChar = PyUnicode_AsUTF8(myResult);
+    if (!myResultChar) {
+        PyErr_Print();
+        result = (*env)->NewStringUTF(env,
+          "{\"status\":\"fail\",\"result\":\"bootstrap.router returned invalid data\"}");
+        goto cleanup;
+    }
 
     // Store the result on a java.lang.String object.
-    jstring result = (*env)->NewStringUTF(env, myResultChar);
+    result = (*env)->NewStringUTF(env, myResultChar);
 
     // Cleanup.
+cleanup:
     (*env)->ReleaseStringUTFChars(env, payload, payload_utf);
-    Py_DECREF(myModuleString);
-    Py_DECREF(myModule);
-    Py_DECREF(myFunction);
-    Py_DECREF(args);
-    Py_DECREF(myResult);
+    Py_XDECREF(myModuleString);
+    Py_XDECREF(myModule);
+    Py_XDECREF(myFunction);
+    Py_XDECREF(args);
+    Py_XDECREF(myResult);
 
     return result;
 }
